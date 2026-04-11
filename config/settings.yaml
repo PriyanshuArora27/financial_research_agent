@@ -1,0 +1,32 @@
+ollama:
+  base_url: "http://localhost:11434"
+  embed_model: "nomic-embed-text"
+  gen_model: "qwen2.5:1.5b"
+  context_window: 2048
+  temperature: 0.1
+  timeout_seconds: 300
+
+retrieval:
+  top_k: 4
+  mmr_lambda: 0.5
+  chunk_size: 400
+  chunk_overlap: 60
+
+agents:
+  max_tool_calls_per_agent: 1
+  max_subtasks: 2
+  confidence_threshold: 0.6
+
+data:
+  corpus_dir: "data/corpus"
+  chroma_dir: "data/chroma"
+  eval_dir: "data/eval"
+
+serving:
+  host: "127.0.0.1"
+  port: 8000
+
+smoke_test:
+  enabled: false
+  max_docs: 1
+  max_chunks: 20

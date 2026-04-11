@@ -208,3 +208,8 @@ __marimo__/
 
 # .llm
 .llm/
+
+# Generated data (make generate / make ingest / make eval)
+data/corpus/
+data/chroma/
+data/eval/

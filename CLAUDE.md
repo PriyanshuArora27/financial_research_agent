@@ -124,7 +124,7 @@ src/financial_research_agent/
 | `qwen2.5:1.5b` | All agent LLM calls | ~1.1 GB |
 | ChromaDB (local) | Vector store | negligible |
 
-`qwen2.5:1.5b` has a 32k context window and supports constrained JSON decoding. It is unreliable at complex schemas — always retry up to `max_tool_calls_per_agent` (default 3) and fall back to plain-text extraction on repeated JSON parse failures.
+`qwen2.5:1.5b` has a 32k context window and supports constrained JSON decoding. It is unreliable at complex schemas — always retry up to `max_tool_calls_per_agent` and fall back to plain-text extraction on repeated JSON parse failures. It also prepends prose before JSON; `_parse_tool_call` handles this by scanning for the first valid `{"tool": ..., "arguments": ...}` object anywhere in the response.
 
 ---
 
@@ -150,7 +150,7 @@ ollama:
   gen_model: "qwen2.5:1.5b"
   context_window: 2048          # hard cap per agent call
   temperature: 0.1
-  timeout_seconds: 120
+  timeout_seconds: 300          # per-request HTTP timeout; CPU inference can be slow
 
 retrieval:
   top_k: 4
@@ -159,8 +159,8 @@ retrieval:
   chunk_overlap: 60
 
 agents:
-  max_tool_calls_per_agent: 3   # prevent loops on small model
-  max_subtasks: 4
+  max_tool_calls_per_agent: 1   # 1 tool dispatch + skip final call = 2 LLM calls max per agent
+  max_subtasks: 2               # 2 subtasks × 2 calls = 4 retrieval calls total
   confidence_threshold: 0.6
 
 serving:
@@ -173,6 +173,8 @@ smoke_test:
   max_chunks: 20
 ```
 
+**Latency-critical settings:** `max_tool_calls_per_agent`, `max_subtasks`, and `num_predict` (hardcoded to 150 in `OllamaGenerationClient`) are the primary levers. The `calculation_node` skips entirely when `extracted_metrics` is empty.
+
 ---
 
 ## Evaluation Targets (2-CPU Codespaces, `qwen2.5:1.5b`)
@@ -182,7 +184,7 @@ smoke_test:
 | Retrieval precision@4 | > 0.70 |
 | Claim grounding rate | > 0.65 |
 | Tool call success rate | > 0.80 |
-| End-to-end latency | < 120 seconds |
+| End-to-end latency | < 180 seconds |
 
 Run `make eval` to produce `data/eval/results.json`.
 
@@ -190,4 +192,4 @@ Run `make eval` to produce `data/eval/results.json`.
 
 ## CI
 
-GitHub Actions runs `make lint && make test-unit` on every push. Integration tests are not run in CI (require Ollama). `make audit-deps` and `make audit-network` are included in CI to enforce invariants.
+GitHub Actions runs `make ci` (`lint + audit-network + audit-deps + test-unit`) on every push to `main`. Integration tests are not run in CI (require Ollama).
