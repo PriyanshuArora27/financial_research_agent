@@ -149,3 +149,29 @@ def test_full_report_roundtrip() -> None:
     json_str = report.model_dump_json()
     restored = ResearchReport.model_validate_json(json_str)
     assert restored.key_metrics[0].name == "EPS"
+
+
+def test_format_report_shows_financial_ratios() -> None:
+    from financial_research_agent.report import ResearchReport, format_report
+
+    report = ResearchReport(
+        query="Analyse company financial health",
+        financial_ratios=[
+            {
+                "ratio_name": "current_ratio",
+                "period": "FY2024",
+                "value": 1.8,
+                "unit": "times",
+                "risk_level": "low",
+                "explanation": "Healthy short-term liquidity.",
+                "status": "calculated",
+            }
+        ],
+    )
+
+    output = format_report(report)
+
+    assert "Financial Ratio Analysis" in output
+    assert "current_ratio" in output
+    assert "1.80" in output
+    assert "FY2024" in output

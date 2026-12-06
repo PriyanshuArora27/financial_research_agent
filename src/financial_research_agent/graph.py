@@ -1,3 +1,4 @@
+
 """LangGraph StateGraph definition and pipeline runner."""
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from .tools.calculate import CALCULATE_TOOL_SCHEMA, calculate_metric
 from .tools.extract import EXTRACT_TOOL_SCHEMA, extract_structured_data
 from .tools.registry import ToolRegistry
 from .tools.search import SEARCH_TOOL_SCHEMA, make_search_fn
+
 
 # ---------------------------------------------------------------------------
 # Shared state
@@ -64,6 +66,7 @@ def build_tool_registry(
         embedder=embedder,
         mmr_lambda=settings.retrieval.mmr_lambda,
     )
+
     registry.register_function(
         name="search_documents",
         description=(
@@ -126,12 +129,15 @@ def build_graph(
             max_tool_calls=max_tools,
             context_window=ctx,
         )
+
         chunks: list[dict[str, Any]] = []
         total_calls = 0
+
         for subtask in state["subtasks"]:
             result, n = agent.run(subtask)
             chunks.extend(result)
             total_calls += n
+
         return {"retrieved_chunks": chunks, "agent_calls": total_calls}
 
     def extraction_node(state: AgentState) -> dict[str, Any]:
@@ -141,7 +147,9 @@ def build_graph(
             max_tool_calls=max_tools,
             context_window=ctx,
         )
+
         metrics, risks, n = agent.run(state["retrieved_chunks"])
+
         return {
             "extracted_metrics": metrics,
             "extracted_risks": risks,
@@ -152,13 +160,16 @@ def build_graph(
         if not state["extracted_metrics"]:
             logger.debug("CalculationAgent skipped: no extracted metrics.")
             return {"calculations": [], "agent_calls": 0}
+
         agent = CalculationAgent(
             gen_client=gen_client,
             tool_registry=registry,
             max_tool_calls=max_tools,
             context_window=ctx,
         )
+
         calcs, n = agent.run(state["extracted_metrics"])
+
         return {"calculations": calcs, "agent_calls": n}
 
     def synthesis_node(state: AgentState) -> dict[str, Any]:
@@ -167,20 +178,29 @@ def build_graph(
             confidence_threshold=conf_thresh,
             context_window=ctx,
         )
+
         report, n = agent.run({k: v for k, v in state.items()})
-        return {"report": report, "agent_calls": n, "synthesis_retries": 1}
+
+        return {
+            "report": report,
+            "agent_calls": n,
+            "synthesis_retries": 1,
+        }
 
     def validation_node(state: AgentState) -> dict[str, Any]:
         report = state.get("report") or {}
+
         agent = ValidationAgent(
             gen_client=gen_client,
             confidence_threshold=conf_thresh,
             context_window=ctx,
         )
+
         updated_report, passed, n = agent.run(
             report=report,
             retrieved_chunks=state["retrieved_chunks"],
         )
+
         return {
             "report": updated_report,
             "validation_passed": passed,
@@ -192,6 +212,7 @@ def build_graph(
     # ------------------------------------------------------------------
 
     graph: Any = StateGraph(cast(type[StateLike], AgentState))
+
     graph.add_node("decompose", decompose_node)
     graph.add_node("retrieve", retrieval_node)
     graph.add_node("extract", extraction_node)
@@ -205,11 +226,13 @@ def build_graph(
     graph.add_edge("extract", "calculate")
     graph.add_edge("calculate", "synthesise")
     graph.add_edge("synthesise", "validate")
+
     graph.add_conditional_edges(
         "validate",
-        lambda s: (
+        lambda state: (
             END
-            if s.get("validation_passed", False) or s.get("synthesis_retries", 0) >= 2
+            if state.get("validation_passed", False)
+            or state.get("synthesis_retries", 0) >= 2
             else "synthesise"
         ),
     )
@@ -253,12 +276,22 @@ def run_pipeline(
     }
 
     final_state: AgentState = compiled.invoke(initial_state)
+
     elapsed = time.monotonic() - start
+
     logger.info(
-        f"Pipeline complete: {final_state['agent_calls']} LLM calls, {elapsed:.1f}s elapsed."
+        f"Pipeline complete: {final_state['agent_calls']} LLM calls, "
+        f"{elapsed:.1f}s elapsed."
     )
 
     report_dict = final_state.get("report") or {}
+
+    calculated_ratios = [
+        calculation
+        for calculation in final_state.get("calculations", [])
+        if calculation.get("calculation_type") == "financial_ratio"
+    ]
+
     return ResearchReport.from_pipeline_state(
         query=query,
         report_dict=report_dict,
@@ -266,4 +299,5 @@ def run_pipeline(
         extracted_risks=final_state.get("extracted_risks", []),
         agent_calls=final_state.get("agent_calls", 0),
         latency_seconds=elapsed,
+        calculated_ratios=calculated_ratios,
     )
